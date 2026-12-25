@@ -58,6 +58,13 @@ it.each<[string, string[], number]>([
     ['https://a.com**', '', '和', '', '**https://b.com**'],
     15
   ],
+  ['https://a.com/o/r/pull/231060修复了', ['https://a.com/o/r/pull/231060', '', '修复了'], 29],
+  [
+    'https://a.com/g/r/-/commit/abc1234已合并',
+    ['https://a.com/g/r/-/commit/abc1234', '', '已合并'],
+    34
+  ],
+  ['https://a.com/issues/2024年', ['https://a.com/issues/2024年'], -1],
   ['https://a.com/www.2024年', ['https://a.com/www.2024年'], -1],
   ['https://a.com/wiki/(abc中文)', ['https://a.com/wiki/(abc中文)'], -1],
   ['https://a.com/?q=abc中文', ['https://a.com/?q=abc中文'], -1],

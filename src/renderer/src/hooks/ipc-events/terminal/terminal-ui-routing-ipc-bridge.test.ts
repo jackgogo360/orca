@@ -1,15 +1,28 @@
 // @vitest-environment happy-dom
 // The host focuses a chat it just made (a new Home in the old one's place) before the window lists it.
 import type * as RuntimeLayoutClientModule from '@/runtime/workspace-layout/frames/runtime-layout-client'
+import type * as WorktreeActivationModule from '@/lib/workspace/activation/worktree-activation'
+import { isValidElement } from 'react'
+import { toast } from 'sonner'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWorkspaceBoardPanel } from '@/components/sidebar/workspace-board/surface/useWorkspaceBoardPanel'
+import {
+  readNativeChatViewMemory,
+  writeNativeChatViewMemory
+} from '@/components/native-chat/pane/ownership/native-chat-view-memory'
+import { activateAiVaultStructuredSession } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
+import { publishBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { useAppStore } from '@/store/index'
 import { applyLocalStructuredSessionTabSnapshots } from '@/runtime/local-structured-session-tabs-sync/snapshot-apply'
 import { applyWebSessionTabsStorePatch } from '@/runtime/web-session-tabs-sync/snapshots/store-patch'
 import { localStructuredSessionVersionByWorktree } from '@/runtime/local-structured-session-tabs-sync/inventory-generation-fence'
 import { resolveWebSessionVisibleTabId } from '@/runtime/web-session-tabs-sync/navigation/web-session-focus-intent'
 import { openWorkspaceLayoutFrameSync } from '@/runtime/workspace-layout/frames/workspace-layout-frame-sync'
+import {
+  chatPaneKey,
+  structuredAgentSessionTabId
+} from '../../../../../shared/agent-session/view/chat-pane-address'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import type { PublishedWorkspaceLayout } from '../../../../../shared/workspace-layout/published-layout/workspace-layout-published'
 import {
@@ -25,6 +38,13 @@ import { registerTerminalUiRoutingIpcBridge } from './terminal-ui-routing-ipc-br
 vi.mock('@/runtime/workspace-layout/frames/runtime-layout-client', async (importOriginal) => ({
   ...(await importOriginal<typeof RuntimeLayoutClientModule>()),
   subscribeRuntimeLayout: () => ({ close: () => {} })
+}))
+vi.mock('@/lib/workspace/activation/worktree-activation', async (importOriginal) => ({
+  ...(await importOriginal<typeof WorktreeActivationModule>()),
+  activateAndRevealFolderWorkspaceWithOutcome: (id: string) => {
+    showWorkspace(`folder:${id}`)
+    return { opened: { primaryTabId: null } }
+  }
 }))
 
 const HOME = 'repo-1::/bots/home'
@@ -308,4 +328,195 @@ describe('main-owned layout frames', () => {
       expect(newHome.lastFocusedAt).toBeUndefined()
     }
   )
+})
+
+function showWorkspace(id: string): void {
+  useAppStore.setState({
+    activeWorktreeId: id,
+    activeWorkspaceKey: null,
+    activeView: 'terminal'
+  })
+}
+
+describe('Retry after a group reply notification could not open its room', () => {
+  const ROOM_HOME = 'folder:research-home'
+  const MEMBER = 'bot-group-member-researcher'
+  const LATEST = 'bot-group-show-latest'
+  const historyRow = { structuredSession: { sessionId: MEMBER, workspaceId: ROOM_HOME } }
+  const load = vi.fn<() => Promise<void>>()
+  let roomView = { tabId: '', worktreeId: ROOM_HOME }
+
+  beforeEach(() => {
+    publishBotGroups([
+      {
+        id: 'research-room',
+        name: 'Research',
+        hostId: LOCAL_EXECUTION_HOST_ID,
+        revision: 1,
+        createdAt: 1,
+        folder: 'research-room',
+        folderWorkspaceId: 'research-home',
+        replyMode: { kind: 'mentions' },
+        members: [{ botId: 'researcher', sessionId: MEMBER }]
+      }
+    ])
+    load.mockReset().mockResolvedValue(undefined)
+    useAppStore.setState({ fetchFolderWorkspaces: load })
+    const tab = useAppStore.getState().createUnifiedTab(ROOM_HOME, 'room', {
+      entityId: 'research-room',
+      executionHostId: LOCAL_EXECUTION_HOST_ID,
+      label: 'Research'
+    })
+    roomView = { tabId: tab.id, worktreeId: ROOM_HOME }
+    showWorkspace('repo-2::/elsewhere')
+  })
+
+  afterEach(() => {
+    toast.dismiss()
+    publishBotGroups([])
+  })
+
+  const click = (paneKey?: string): void =>
+    listeners.get('onFocusEditorTab')!({
+      tabId: structuredAgentSessionTabId(MEMBER),
+      worktreeId: ROOM_HOME,
+      userInitiated: true,
+      ...(paneKey ? { paneKey } : {})
+    })
+  const clickNotification = (): void => click(chatPaneKey(MEMBER))
+
+  const retries = (): (() => void)[] =>
+    toast.getToasts().flatMap((entry) => {
+      const card = 'jsx' in entry ? entry.jsx : undefined
+      const retry = isValidElement<{ onRetry?: () => void }>(card) ? card.props.onRetry : undefined
+      return retry ? [retry] : []
+    })
+  /** The one failure card's Retry, once a card other than `previous` is up. */
+  const failedCard = (previous?: () => void): Promise<() => void> =>
+    vi.waitFor(() => {
+      const [retry, ...others] = retries()
+      expect(others).toEqual([])
+      if (!retry || retry === previous) {
+        throw new Error('No new failure card yet')
+      }
+      return retry
+    })
+
+  const asked = (): boolean => readNativeChatViewMemory(roomView, LATEST) !== undefined
+  const roomInFront = (): Promise<void> =>
+    vi.waitFor(() => expect(useAppStore.getState().activeWorktreeId).toBe(ROOM_HOME))
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+
+  const failOnce = async (): Promise<() => void> => {
+    load.mockRejectedValueOnce(new Error('offline'))
+    clickNotification()
+    return failedCard()
+  }
+
+  it('asks for the newest posts once the room opens, however often it failed first', async () => {
+    const first = await failOnce()
+    load.mockRejectedValueOnce(new Error('offline'))
+    first()
+    const second = await failedCard(first)
+    expect(asked()).toBe(false)
+
+    second()
+    await vi.waitFor(() => expect(asked()).toBe(true))
+    expect(useAppStore.getState().activeWorktreeId).toBe(ROOM_HOME)
+    expect(retries()).toEqual([])
+  })
+
+  it('shares one open between two presses of Retry', async () => {
+    const retry = await failOnce()
+    const loading = Promise.withResolvers<void>()
+    load.mockReturnValueOnce(loading.promise)
+    retry()
+    retry()
+    loading.resolve()
+    await vi.waitFor(() => expect(asked()).toBe(true))
+    await settled()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  // One card serves both openers, and its Retry is the first one's.
+  it('keeps the notification’s Retry when Session History joins its failed open', async () => {
+    const loading = Promise.withResolvers<void>()
+    load.mockReturnValueOnce(loading.promise)
+    clickNotification()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    const history = activateAiVaultStructuredSession(historyRow)
+    loading.reject(new Error('offline'))
+    expect(await history).toBe(false)
+    expect(load).toHaveBeenCalledTimes(1)
+
+    const retry = await failedCard()
+    retry()
+    await vi.waitFor(() => expect(asked()).toBe(true))
+  })
+
+  it.each([
+    ['opens, asking for the newest posts', true],
+    ['fails, leaving Session History its own Retry', false]
+  ])('joins an open Session History started, which %s', async (_outcome, opens) => {
+    const oldRetry = await failOnce()
+    const loading = Promise.withResolvers<void>()
+    load.mockReturnValueOnce(loading.promise)
+    const history = activateAiVaultStructuredSession(historyRow)
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    oldRetry()
+    if (opens) {
+      loading.resolve()
+    } else {
+      loading.reject(new Error('offline'))
+    }
+    expect(await history).toBe(opens)
+    expect(load).toHaveBeenCalledTimes(2)
+    if (!opens) {
+      const historyRetry = await failedCard(oldRetry)
+      historyRetry()
+      await roomInFront()
+    }
+    await settled()
+    expect(asked()).toBe(opens)
+  })
+
+  it('keeps the plain Retry for an open that names no pane', async () => {
+    load.mockRejectedValueOnce(new Error('offline'))
+    click()
+    const retry = await failedCard()
+    retry()
+    await roomInFront()
+    await settled()
+    expect(asked()).toBe(false)
+  })
+
+  it('drops the request when the user leaves during Retry, also after they return', async () => {
+    const retry = await failOnce()
+    const loading = Promise.withResolvers<void>()
+    load.mockReturnValueOnce(loading.promise)
+    retry()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    showWorkspace('repo-3::/another')
+    loading.resolve()
+    await settled()
+    expect(useAppStore.getState().activeWorktreeId).toBe('repo-3::/another')
+    showWorkspace(ROOM_HOME)
+    await settled()
+    expect(asked()).toBe(false)
+  })
+
+  it('asks again only when an old card’s Retry is pressed, not when the room is opened', async () => {
+    const retry = await failOnce()
+    retry()
+    await vi.waitFor(() => expect(asked()).toBe(true))
+    // The room takes the request, then the reader scrolls and comes back another way.
+    writeNativeChatViewMemory(roomView, LATEST, undefined)
+    showWorkspace('repo-2::/elsewhere')
+    expect(await activateAiVaultStructuredSession(historyRow)).toBe(true)
+    await settled()
+    expect(asked()).toBe(false)
+
+    retry()
+    await vi.waitFor(() => expect(asked()).toBe(true))
+  })
 })

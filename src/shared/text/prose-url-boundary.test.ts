@@ -65,6 +65,7 @@ it.each<[string, string[], number]>([
     34
   ],
   ['https://a.com/issues/2024年', ['https://a.com/issues/2024年'], -1],
+  ['https://a.com/o/r/tree/main/issues/12月', ['https://a.com/o/r/tree/main/issues/12月'], -1],
   ['https://a.com/www.2024年', ['https://a.com/www.2024年'], -1],
   ['https://a.com/wiki/(abc中文)', ['https://a.com/wiki/(abc中文)'], -1],
   ['https://a.com/?q=abc中文', ['https://a.com/?q=abc中文'], -1],

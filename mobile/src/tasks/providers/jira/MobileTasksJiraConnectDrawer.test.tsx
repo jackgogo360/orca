@@ -206,8 +206,16 @@ describe('MobileTasksJiraConnectDrawer paired-host setup guard', () => {
     await act(async () => {
       tree!.root.find((node) => String(node.type) === 'ConfirmModal').props.onConfirm()
     })
+    client.sendRequest = send
+    await act(async () => {
+      const notice = tree!.root.find((node) => String(node.type) === 'ConfirmModal')
+      expect(notice.props.confirmInSheet.busy).toBe(false)
+      notice.props.onConfirm()
+    })
+    expect(tree!.root.findAll((node) => String(node.type) === 'ConfirmModal')).toHaveLength(0)
     expect(sent.filter((call) => call.method !== 'settings.get')).toEqual([
       { method: 'jira.connect', executionHost: 'runtime:server-a' },
+      { method: 'jira.status', executionHost: 'runtime:server-a' },
       { method: 'jira.status', executionHost: 'runtime:server-a' },
       { method: 'jira.status', executionHost: 'runtime:server-a' }
     ])

@@ -14,7 +14,7 @@ afterEach(async () => {
   }
 })
 
-function userTurn(content: string, extra: Record<string, unknown> = {}): string {
+function userTurn(content: unknown, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
     type: 'user',
     sessionId: SESSION_ID,
@@ -85,6 +85,31 @@ describe('Claude session titles from harness turns', () => {
         )
       ],
       title: 'Fix the failing palette tests'
+    },
+    {
+      name: 'the prompt, not the editor context sent with it',
+      lines: [
+        userTurn([
+          {
+            type: 'text',
+            text: '<ide_selection>The user selected the lines 1 to 1 from /repo/a.ts:\n"</ide_selection>"\n\nThis may or may not be related to the current task.</ide_selection>'
+          },
+          { type: 'text', text: 'Rename the constant' }
+        ])
+      ],
+      title: 'Rename the constant'
+    },
+    {
+      name: 'a prompt that starts by quoting editor context',
+      lines: [
+        userTurn([
+          {
+            type: 'text',
+            text: '<ide_opened_file>The user opened the file a.ts</ide_opened_file> is in my title'
+          }
+        ])
+      ],
+      title: '<ide_opened_file>The user opened the file a.ts</ide_opened_file> is in my title'
     }
   ])('names a session by $name', async ({ lines, title }) => {
     expect(await readTitles(lines)).toEqual([{ title, kind: 'fallback' }])

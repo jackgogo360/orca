@@ -136,6 +136,26 @@ describe('Codex request context wrappers', () => {
     expect(title).toBe('Fix the login retry bug')
   })
 
+  it('names a session by a `!` command only until a prompt follows', async () => {
+    const [meta, shell] = [
+      line('session_meta', { id: 'session-1', cwd: '/repo' }),
+      line('response_item', {
+        type: 'message',
+        role: 'user',
+        content: [
+          {
+            type: 'input_text',
+            text: '<user_shell_command>\n<command>\ngit status\n</command>\n<result>\nExit code: 0\nDuration: 0.0093 seconds\nOutput:\n\n## My request:\nclean\n</result>\n</user_shell_command>'
+          }
+        ]
+      })
+    ]
+    expect((await parse([meta, shell]))?.title).toBe('!git status')
+    const session = await parse([meta, shell, ...legacyRollout(REQUEST).slice(1)])
+    expect(session?.title).toBe('Fix the login retry bug shown in the screenshot')
+    expect(session?.firstUserPrompt).toBe(REQUEST)
+  })
+
   it('keeps an attachment-only turn as written instead of dropping it', async () => {
     const attachmentOnly = DESKTOP_ATTACHMENT_TEXT.replace(REQUEST, '')
     const session = await parse([

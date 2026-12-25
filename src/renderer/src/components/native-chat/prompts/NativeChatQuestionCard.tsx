@@ -357,6 +357,7 @@ export function NativeChatQuestionCard({
                 question={renderNativeChatQuestion(q.question, look?.renderQuestion)}
                 disabled={isSubmitting}
                 cancelDisabled={isCancelling}
+                onNext={() => goTo(index + 1)}
                 onCollapse={collapse}
                 onCancel={cancel}
               />

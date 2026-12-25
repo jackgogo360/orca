@@ -405,7 +405,8 @@ describe('Retry after a group reply notification could not open its room', () =>
   const asked = (): boolean => readNativeChatViewMemory(roomView, LATEST) !== undefined
   const roomInFront = (): Promise<void> =>
     vi.waitFor(() => expect(useAppStore.getState().activeWorktreeId).toBe(ROOM_HOME))
-  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+  /** Once the load settles only promise steps are left, and they all run before this does. */
+  const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
   const failOnce = async (): Promise<() => void> => {
     load.mockRejectedValueOnce(new Error('offline'))

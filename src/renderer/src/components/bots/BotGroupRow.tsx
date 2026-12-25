@@ -133,7 +133,14 @@ export function BotGroupRow({
       }}
       age={windowMarkerKey ? null : botRowLineAge(line, now, intlLocale)}
       line={
-        windowMarkerKey ? null : <BotRowLineView line={line} unread={home.isUnread} now={now} />
+        windowMarkerKey ? null : (
+          <BotRowLineView
+            line={line}
+            unread={home.isUnread}
+            needsYou={status === 'permission'}
+            now={now}
+          />
+        )
       }
       hoverDetails={() => (
         <BotGroupHoverDetails

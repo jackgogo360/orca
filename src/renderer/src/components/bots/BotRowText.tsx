@@ -1,4 +1,4 @@
-// The text of every Bots sidebar row and its end: one right edge and one time spot, shared by bots, groups, chats and folders.
+// The text of every Bots sidebar row and its end: one right edge and one time spot, shared by bots, groups and chats.
 import type React from 'react'
 import { useId } from 'react'
 import { ChevronDown } from 'lucide-react'
@@ -62,8 +62,7 @@ export function BotRowText({
   mark?: BotRowMark | null
   secondLine?: React.ReactNode
   secondLineEnd?: React.ReactNode
-  /** A button, or only the arrow (`onToggle` left out) where the whole row folds. */
-  fold?: BotRowFold | { open: boolean } | null
+  fold?: BotRowFold | null
   menu?: React.ReactNode
 }): React.JSX.Element {
   const markId = useId()
@@ -138,7 +137,7 @@ export function BotRowChevron({
   describedBy,
   besideMenu = false
 }: {
-  fold: BotRowFold | { open: boolean }
+  fold: BotRowFold
   describedBy: string | undefined
   besideMenu?: boolean
 }): React.JSX.Element {
@@ -153,9 +152,6 @@ export function BotRowChevron({
       )}
     />
   )
-  if (!('onToggle' in fold)) {
-    return <span className="text-muted-foreground">{icon}</span>
-  }
   return (
     <button
       type="button"

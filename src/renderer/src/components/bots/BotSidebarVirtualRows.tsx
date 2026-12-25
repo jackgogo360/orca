@@ -31,7 +31,11 @@ import type { BotListDrag } from './use-bot-multi-drag'
 import { findBotsRevealElement } from './bots-sidebar-reveal-dom'
 
 const ESTIMATED_ENTRY_HEIGHT = 48
+const ESTIMATED_FOLDER_HEIGHT = 34
 const PINNED_GAP = 12
+
+const estimateEntryHeight = (entry: { kind?: string }): number =>
+  entry.kind === 'folder' ? ESTIMATED_FOLDER_HEIGHT : ESTIMATED_ENTRY_HEIGHT
 
 function sidebarList(node: HTMLDivElement | null): HTMLDivElement | null {
   return node?.closest<HTMLDivElement>('[data-bot-sidebar-list]') ?? null
@@ -149,7 +153,7 @@ export function BotSidebarVirtualRows<
     count: entries.length,
     getScrollElement: getList,
     getItemKey,
-    estimateSize: (index) => lifted.get(entries[index]!.id) ?? ESTIMATED_ENTRY_HEIGHT,
+    estimateSize: (index) => lifted.get(entries[index]!.id) ?? estimateEntryHeight(entries[index]!),
     initialRect: { width: 0, height: ESTIMATED_ENTRY_HEIGHT },
     overscan: 6,
     rangeExtractor,
@@ -162,7 +166,7 @@ export function BotSidebarVirtualRows<
     virtualizer,
     getContent: () => rowsRef.current,
     getRowKey: (index) => entries[index]!.id,
-    estimateSize: () => ESTIMATED_ENTRY_HEIGHT
+    estimateSize: (index) => estimateEntryHeight(entries[index]!)
   })
   useLayoutEffect(() => {
     const list = getList()

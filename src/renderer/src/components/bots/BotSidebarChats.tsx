@@ -396,7 +396,8 @@ function BotSidebarChat({
           >
             <span
               className={cn(
-                'min-w-0 truncate text-foreground',
+                'min-w-0 truncate',
+                chat.live === 'needs-you' ? 'text-status-warning-text' : 'text-foreground',
                 (chat.unread || active) && 'font-semibold'
               )}
             >

@@ -78,11 +78,11 @@ export function useBotSidebarList(
   const pending = usePublishedPendingBots(hideSleeping)
   const pins = useBotPins(foldersEnabled)
   const pinKeys = askSet(pins.keys)
-  const hasFolded = useMemo(
-    () => (pins.folded && pins.keys.length > 0) || layout.folders.some((f) => f.folded),
+  const needsPermissions = useMemo(
+    () => (pins.folded && pins.keys.length > 0) || layout.folders.length > 0,
     [pins, layout.folders]
   )
-  const permissions = hasFolded ? new Set<string>() : null
+  const permissions = needsPermissions ? new Set<string>() : null
   const asleepIds = new Set<string>()
   for (const fact of savedFacts) {
     const key = botSidebarEntryKey(fact.bot)

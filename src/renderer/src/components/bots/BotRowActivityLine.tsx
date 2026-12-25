@@ -227,6 +227,7 @@ export function BotRowLineView({
   line,
   fallback = null,
   unread,
+  needsYou = false,
   now,
   down = null,
   leading = null
@@ -235,6 +236,8 @@ export function BotRowLineView({
   /** Shown when there is no line: the bot's purpose, so the row has no blank line. */
   fallback?: string | null
   unread: boolean
+  /** The bot, its workers or the group wait on the owner. */
+  needsYou?: boolean
   now: number
   /** Its server can't be reached (away, or still connecting), so the line says so in place of its
    *  last activity. */
@@ -242,11 +245,18 @@ export function BotRowLineView({
   /** Before the text: a paired server's host pill, as a remote workspace's second line has. */
   leading?: React.ReactNode
 }): React.JSX.Element {
+  const waiting =
+    !down && (needsYou || line?.kind === 'needYouElsewhere' || line?.kind === 'permissionNeeded')
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
       {leading}
       {/* No title: the row's hover card shows the whole line. */}
-      <span className={cn('min-w-0 flex-1 truncate', unread && 'text-foreground')}>
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate',
+          waiting ? 'font-medium text-status-warning-text' : unread && 'text-foreground'
+        )}
+      >
         <BotRowLineText line={line} fallback={fallback} now={now} down={down} quietPlace />
       </span>
     </div>

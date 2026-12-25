@@ -43,6 +43,14 @@ describe('terminal spaced path candidates', () => {
   })
 
   it.each([
+    ['open “/home/u/my file.ts:12” now', '/home/u/my file.ts', 12],
+    ['open ‘My Docs/Don’t stop.txt’.', 'My Docs/Don’t stop.txt', null]
+  ])('reads the path between curly quotes in %s', (lineText, pathText, line) => {
+    const readings = readingsAt(lineText, lineText.indexOf(pathText) + 8)
+    expect(readings).toContainEqual({ pathText, line, column: null })
+  })
+
+  it.each([
     'scp "deploy@host:/tmp/a.ts" .',
     `scp "deploy@host:/tmp/it's.md" .`,
     'eslint "src/**/*.ts" "</div>"'

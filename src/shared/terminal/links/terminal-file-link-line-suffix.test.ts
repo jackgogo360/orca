@@ -52,6 +52,16 @@ describe('terminal file-link line suffix', () => {
   )
 
   it.each([
+    ['[tsl] ERROR in /app/src/main.ts(52,30)', 20, '/app/src/main.ts', 52, 30],
+    ['ERROR in C:\\my app\\main.ts(52,30)', 18, 'C:\\my app\\main.ts', 52, 30]
+  ])(
+    'reads the location ts-loader prints at the end of %s',
+    (lineText, hoverColumn, pathText, line, column) => {
+      expect(readingsAt(lineText, hoverColumn)).toContainEqual({ pathText, line, column })
+    }
+  )
+
+  it.each([
     ['   Loc: [../tests/tst_math.cpp(12)]', 12, '../tests/tst_math.cpp', 12],
     ['   Loc: [/home/u/my app/tst_math.cpp(12)]', 20, '/home/u/my app/tst_math.cpp', 12],
     ['   Loc: [tst_math.cpp(12)]', 12, 'tst_math.cpp', 12]

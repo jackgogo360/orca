@@ -44,7 +44,8 @@ describe('terminal spaced path candidates', () => {
 
   it.each([
     ['open “/home/u/my file.ts:12” now', '/home/u/my file.ts', 12],
-    ['open ‘My Docs/Don’t stop.txt’.', 'My Docs/Don’t stop.txt', null]
+    ['open ‘My Docs/Don’t stop.txt’.', 'My Docs/Don’t stop.txt', null],
+    [`“Can’t open 'my dir/a b.txt' now”`, 'my dir/a b.txt', null]
   ])('reads the path between curly quotes in %s', (lineText, pathText, line) => {
     const readings = readingsAt(lineText, lineText.indexOf(pathText) + 8)
     expect(readings).toContainEqual({ pathText, line, column: null })

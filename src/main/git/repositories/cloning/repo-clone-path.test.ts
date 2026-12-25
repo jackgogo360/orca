@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   claimCloneTarget,
   cleanupClaimedCloneTarget,
+  cloneUrlFromGitHubPage,
   deriveCloneOwnerFromUrl,
   deriveCloneRepoNameFromUrl
 } from './repo-clone-path'
@@ -38,6 +39,32 @@ describe('deriveCloneOwnerFromUrl', () => {
         deriveCloneOwnerFromUrl
       )
     ).toEqual(['_git', '_git', '_git'])
+  })
+})
+
+describe('cloneUrlFromGitHubPage', () => {
+  it('reduces github.com pages to their repository', () => {
+    expect(
+      [
+        'https://github.com/acme/web.app/pull/3',
+        'https://github.com/acme/web.app/tree/main/src',
+        'https://github.com/acme/web.app?tab=readme-ov-file',
+        'https://github.com/acme/web.app/#readme'
+      ].map(cloneUrlFromGitHubPage)
+    ).toEqual(Array(4).fill('https://github.com/acme/web.app'))
+  })
+
+  it.each([
+    'https://github.com/acme/web/',
+    'https://github.com/acme/web.git',
+    'https://token@github.com/acme/web/pull/3',
+    'https://gitlab.com/group/subgroup/web',
+    'https://github.example.com/acme/web/pull/3',
+    'https://dev.azure.com/contoso/WebShop/_git/storefront?path=/a',
+    'ssh://git@github.com/acme/web/x',
+    '/srv/github.com/acme/web/x'
+  ])('leaves %s alone', (url) => {
+    expect(cloneUrlFromGitHubPage(url)).toBe(url)
   })
 })
 

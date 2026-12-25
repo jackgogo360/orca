@@ -1,4 +1,5 @@
-import { createElement, type ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createElement, useRef, type ReactNode } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY } from '../../../../../src/shared/remote-runtime/relay/mobile-desktop-relay-contract'
@@ -9,6 +10,7 @@ import {
   trackerAccountWriteClient,
   type TrackerAccountBinding
 } from '../../task-list/tracker-account-host'
+import { useMobileTasksProviderLoadActions } from '../../task-list/use-mobile-tasks-provider-load-actions'
 import { renderMobileTasksJiraConnectDrawer } from './MobileTasksJiraConnectDrawer'
 import { readJiraConnection, saveJiraAccount } from './jira-mobile-connection'
 
@@ -16,7 +18,9 @@ vi.mock('../../../components/sheets/ConfirmModal', () => ({
   ConfirmModal: (props: Record<string, unknown>) => createElement('ConfirmModal', props)
 }))
 
+const spoken = vi.hoisted((): string[] => [])
 vi.mock('react-native', () => ({
+  AccessibilityInfo: { announceForAccessibility: (message: string) => spoken.push(message) },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
   useColorScheme: () => 'dark',
@@ -48,7 +52,7 @@ vi.mock('../../../platform/external-links/external-link', () => ({
 
 const CAPS = [MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY]
 
-function syntheticDesktop(state: { trackerAccountHost: string }) {
+function syntheticDesktop(state: { trackerAccountHost: string; offline?: boolean }) {
   const sent: { method: string; executionHost: unknown }[] = []
   const client: RpcClient = {
     sendRequest: vi.fn(async (method: string, _params?: unknown, options?: unknown) => {
@@ -71,6 +75,9 @@ function syntheticDesktop(state: { trackerAccountHost: string }) {
         return reply({ settings: { trackerAccountHost: state.trackerAccountHost } })
       }
       if (method === 'jira.status') {
+        if (state.offline) {
+          throw new Error('Offline')
+        }
         return reply({ connected: true, sites: [] })
       }
       return reply({ ok: true })
@@ -111,6 +118,7 @@ type Save = ReturnType<typeof saveJiraAccount>
 function makeModel(state: DrawerHarness, onConnect?: (pending: Save) => void) {
   const refreshJiraConnection = async (target = state.client) => {
     await readJiraConnection(target)
+    return 'refreshed' as const
   }
   const connectJiraAccount = (args: { siteUrl: string; email: string; apiToken: string }): Save => {
     const pending = (async () => {
@@ -118,7 +126,9 @@ function makeModel(state: DrawerHarness, onConnect?: (pending: Save) => void) {
         pairedHostId: state.hostId,
         hostCapabilities: CAPS
       })
-      return saveJiraAccount(target, args, () => refreshJiraConnection(target))
+      return saveJiraAccount(target, args, async () => {
+        await refreshJiraConnection(target)
+      })
     })()
     onConnect?.(pending)
     return pending
@@ -139,6 +149,68 @@ function makeModel(state: DrawerHarness, onConnect?: (pending: Save) => void) {
       state.screenError = typeof next === 'function' ? next(state.screenError) : next
     }
   }
+}
+
+type LiveSetup = {
+  client: RpcClient
+  shown: { open: boolean }
+  binding: { current: TrackerAccountBinding | null }
+}
+
+/** The drawer on the real Tasks refresh, so a moved or failed check comes from the hook itself. */
+function LiveDrawer({ client, shown, binding }: LiveSetup) {
+  const actions = useMobileTasksProviderLoadActions({
+    appliedQuery: '',
+    client,
+    clientRef: useRef<RpcClient | null>(client),
+    connState: 'connected',
+    defaultLinearTeamSelectionRef: useRef(null),
+    githubKind: 'issues',
+    hostCapabilities: CAPS,
+    hostId: 'desktop-a',
+    keepSettings: () => {},
+    jiraAccountBindingRef: binding,
+    setJiraConnection: () => {},
+    jiraStatusRequestIdRef: useRef(0),
+    setLinearConnected: () => {},
+    setLinearTeams: () => {},
+    setLinearWorkspaces: () => {},
+    setSelectedLinearTeamIds: () => {},
+    setSelectedLinearWorkspaceId: () => {},
+    taskUiReady: true,
+    tasksSupported: true
+  })
+  return renderMobileTasksJiraConnectDrawer({
+    ...actions,
+    jiraConnectSupported: true,
+    showJiraConnect: shown.open,
+    setShowJiraConnect: () => {
+      shown.open = false
+    },
+    setError: () => {}
+  })
+}
+
+async function saveWithFailedRefresh() {
+  spoken.length = 0
+  const desktop = { trackerAccountHost: 'runtime:server-a', offline: true }
+  const { client, sent } = syntheticDesktop(desktop)
+  const binding: LiveSetup['binding'] = { current: bindTrackerAccount(client, CAPS, 'desktop-a') }
+  const drawer = { client, shown: { open: true }, binding }
+  const queries = { client: new QueryClient() }
+  const draw = () => createElement(QueryClientProvider, queries, createElement(LiveDrawer, drawer))
+  act(() => {
+    tree = create(draw())
+  })
+  fillDraft(tree!)
+  await act(async () => sheetHeader(tree!).props.trailing.onPress())
+  expect(draftValues(tree!)).toEqual(['', '', ''])
+  act(() => tree!.update(draw()))
+  return { desktop, sent, binding }
+}
+
+function savedNotice() {
+  return tree!.root.findAll((node) => String(node.type) === 'ConfirmModal')[0]?.props
 }
 
 function textFields(renderer: ReactTestRenderer) {
@@ -163,63 +235,41 @@ function draftValues(renderer: ReactTestRenderer): string[] {
 }
 
 describe('MobileTasksJiraConnectDrawer paired-host setup guard', () => {
-  it('retires the draft after an acknowledged save and only checks status on retry', async () => {
-    const { client, sent } = syntheticDesktop({ trackerAccountHost: 'runtime:server-a' })
-    const send = client.sendRequest
-    client.sendRequest = async (...args) => {
-      const reply = await send(...args)
-      if (args[0] === 'jira.status') {
-        throw new Error('Offline')
-      }
-      return reply
+  it('sends the token once, then says every failed check until one succeeds', async () => {
+    const setup = await saveWithFailedRefresh()
+    expect(setup.binding.current).toBeNull()
+    expect(savedNotice()?.message).toBe("Couldn't refresh Jira yet.")
+    for (const times of [1, 2]) {
+      await act(async () => savedNotice()?.onConfirm())
+      expect(savedNotice()?.message).toBe("Still couldn't refresh Jira.")
+      expect(spoken).toEqual(Array(times).fill("Still couldn't refresh Jira."))
     }
-    const state: DrawerHarness = {
-      hostId: 'desktop-a',
-      client,
-      showJiraConnect: true,
-      taskUiReady: true,
-      jiraConnectSupported: true,
-      screenError: '',
-      bindingRef: { current: bindTrackerAccount(client, CAPS, 'desktop-a') }
-    }
-    let pending!: Save
-    act(() => {
-      tree = create(
-        renderMobileTasksJiraConnectDrawer(
-          makeModel(state, (p) => {
-            pending = p
-          })
-        )
-      )
-    })
-    fillDraft(tree!)
-    await act(async () => {
-      sheetHeader(tree!).props.trailing.onPress()
-      await expect(pending).resolves.toMatchObject({ kind: 'saved-refresh-failed' })
-    })
-    expect(state.showJiraConnect).toBe(false)
-    expect(state.bindingRef.current).toBeNull()
-    expect(draftValues(tree!)).toEqual(['', '', ''])
-    act(() => {
-      tree!.update(renderMobileTasksJiraConnectDrawer(makeModel(state)))
-    })
-    await act(async () => {
-      tree!.root.find((node) => String(node.type) === 'ConfirmModal').props.onConfirm()
-    })
-    client.sendRequest = send
-    await act(async () => {
-      const notice = tree!.root.find((node) => String(node.type) === 'ConfirmModal')
-      expect(notice.props.confirmInSheet.busy).toBe(false)
-      notice.props.onConfirm()
-    })
-    expect(tree!.root.findAll((node) => String(node.type) === 'ConfirmModal')).toHaveLength(0)
-    expect(sent.filter((call) => call.method !== 'settings.get')).toEqual([
+    setup.desktop.offline = false
+    await act(async () => savedNotice()?.onConfirm())
+    expect(savedNotice()).toBeUndefined()
+    const status = { method: 'jira.status', executionHost: 'runtime:server-a' }
+    expect(setup.sent.filter((call) => call.method !== 'settings.get')).toEqual([
       { method: 'jira.connect', executionHost: 'runtime:server-a' },
-      { method: 'jira.status', executionHost: 'runtime:server-a' },
-      { method: 'jira.status', executionHost: 'runtime:server-a' },
-      { method: 'jira.status', executionHost: 'runtime:server-a' }
+      status,
+      status,
+      status,
+      status
     ])
   })
+
+  it.each([true, false])(
+    'keeps the notice open when Tasks moved to another computer (saved one offline: %s)',
+    async (offline) => {
+      const { desktop } = await saveWithFailedRefresh()
+      Object.assign(desktop, { trackerAccountHost: 'local', offline })
+      await act(async () => savedNotice()?.onConfirm())
+      const message = 'Jira is saved, but Tasks now uses another computer.'
+      expect(savedNotice()).toMatchObject({ message, confirmLabel: 'Done', cancelLabel: null })
+      expect(spoken).toEqual([message])
+      act(() => savedNotice()?.onConfirm())
+      expect(savedNotice()).toBeUndefined()
+    }
+  )
 
   it('does not report a saved account when the connect reply was lost', async () => {
     const { client } = syntheticDesktop({ trackerAccountHost: 'local' })

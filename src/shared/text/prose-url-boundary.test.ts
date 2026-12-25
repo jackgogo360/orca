@@ -23,7 +23,9 @@ describe('splitAtProseUrlTerminators', () => {
     ['https://a.com/items[0]данные', ['https://a.com/items[0]данные']],
     ['[https://a.com/x]대로', ['[https://a.com/x]대로']],
     ['(https://x.com/a)abc', ['(https://x.com/a)abc']],
-    ['見て https://a.com/x。続き', ['見て https://a.com/x', '。', '続き']]
+    ['見て https://a.com/x。続き', ['見て https://a.com/x', '。', '続き']],
+    ['**https://a.com/x؟** ثم', ['**https://a.com/x', '؟', '** ثم']],
+    ['https://a.com/wiki/الرياض،_نجد', ['https://a.com/wiki/الرياض،_نجد']]
   ])('%s', (text, pieces) => {
     expect(splitAtProseUrlTerminators(text)).toEqual(pieces)
   })

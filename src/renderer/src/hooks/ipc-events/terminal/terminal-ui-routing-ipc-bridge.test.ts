@@ -7,10 +7,7 @@ import { toast } from 'sonner'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWorkspaceBoardPanel } from '@/components/sidebar/workspace-board/surface/useWorkspaceBoardPanel'
-import {
-  readNativeChatViewMemory,
-  writeNativeChatViewMemory
-} from '@/components/native-chat/pane/ownership/native-chat-view-memory'
+import { readNativeChatViewMemory } from '@/components/native-chat/pane/ownership/native-chat-view-memory'
 import { activateAiVaultStructuredSession } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 import { publishBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { useAppStore } from '@/store/index'
@@ -23,6 +20,7 @@ import {
   chatPaneKey,
   structuredAgentSessionTabId
 } from '../../../../../shared/agent-session/view/chat-pane-address'
+import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import type { PublishedWorkspaceLayout } from '../../../../../shared/workspace-layout/published-layout/workspace-layout-published'
 import {
@@ -39,13 +37,20 @@ vi.mock('@/runtime/workspace-layout/frames/runtime-layout-client', async (import
   ...(await importOriginal<typeof RuntimeLayoutClientModule>()),
   subscribeRuntimeLayout: () => ({ close: () => {} })
 }))
-vi.mock('@/lib/workspace/activation/worktree-activation', async (importOriginal) => ({
-  ...(await importOriginal<typeof WorktreeActivationModule>()),
-  activateAndRevealFolderWorkspaceWithOutcome: (id: string) => {
-    showWorkspace(`folder:${id}`)
-    return { opened: { primaryTabId: null } }
+const groupHome = vi.hoisted(() => ({ loaded: true }))
+vi.mock('@/lib/workspace/activation/worktree-activation', async (importOriginal) => {
+  const actual = await importOriginal<typeof WorktreeActivationModule>()
+  return {
+    ...actual,
+    activateAndRevealFolderWorkspaceWithOutcome: (id: string) => {
+      if (!groupHome.loaded) {
+        return actual.activateAndRevealFolderWorkspaceWithOutcome(id)
+      }
+      showWorkspace(`folder:${id}`)
+      return { opened: { primaryTabId: null } }
+    }
   }
-}))
+})
 
 const HOME = 'repo-1::/bots/home'
 type Listener = (payload: unknown) => void
@@ -344,22 +349,22 @@ describe('Retry after a group reply notification could not open its room', () =>
   const LATEST = 'bot-group-show-latest'
   const historyRow = { structuredSession: { sessionId: MEMBER, workspaceId: ROOM_HOME } }
   const load = vi.fn<() => Promise<void>>()
+  const group: BotGroup = {
+    id: 'research-room',
+    name: 'Research',
+    hostId: LOCAL_EXECUTION_HOST_ID,
+    revision: 1,
+    createdAt: 1,
+    folder: 'research-room',
+    folderWorkspaceId: 'research-home',
+    replyMode: { kind: 'mentions' },
+    members: [{ botId: 'researcher', sessionId: MEMBER }]
+  }
   let roomView = { tabId: '', worktreeId: ROOM_HOME }
 
   beforeEach(() => {
-    publishBotGroups([
-      {
-        id: 'research-room',
-        name: 'Research',
-        hostId: LOCAL_EXECUTION_HOST_ID,
-        revision: 1,
-        createdAt: 1,
-        folder: 'research-room',
-        folderWorkspaceId: 'research-home',
-        replyMode: { kind: 'mentions' },
-        members: [{ botId: 'researcher', sessionId: MEMBER }]
-      }
-    ])
+    groupHome.loaded = true
+    publishBotGroups([group])
     load.mockReset().mockResolvedValue(undefined)
     useAppStore.setState({ fetchFolderWorkspaces: load })
     const tab = useAppStore.getState().createUnifiedTab(ROOM_HOME, 'room', {
@@ -425,6 +430,20 @@ describe('Retry after a group reply notification could not open its room', () =>
     await vi.waitFor(() => expect(asked()).toBe(true))
     expect(useAppStore.getState().activeWorktreeId).toBe(ROOM_HOME)
     expect(retries()).toEqual([])
+  })
+
+  it('asks for the newest posts when the group’s home was missing at first', async () => {
+    const call = vi.fn(async () => ({ ok: true, result: { groups: [group] } }))
+    vi.stubGlobal('api', { ...window.api, runtime: { call } })
+    groupHome.loaded = false
+    clickNotification()
+    const retry = await failedCard()
+    expect(call).toHaveBeenCalledWith(expect.objectContaining({ method: 'bots.groups.list' }))
+    expect(asked()).toBe(false)
+
+    groupHome.loaded = true
+    retry()
+    await vi.waitFor(() => expect(asked()).toBe(true))
   })
 
   it('shares one open between two presses of Retry', async () => {
@@ -506,16 +525,12 @@ describe('Retry after a group reply notification could not open its room', () =>
     expect(asked()).toBe(false)
   })
 
-  it('asks again only when an old card’s Retry is pressed, not when the room is opened', async () => {
+  it('asks only when an old card’s Retry is pressed, not when the room opens another way', async () => {
     const retry = await failOnce()
-    retry()
-    await vi.waitFor(() => expect(asked()).toBe(true))
-    // The room takes the request, then the reader scrolls and comes back another way.
-    writeNativeChatViewMemory(roomView, LATEST, undefined)
-    showWorkspace('repo-2::/elsewhere')
     expect(await activateAiVaultStructuredSession(historyRow)).toBe(true)
     await settled()
     expect(asked()).toBe(false)
+    expect(retries()).toEqual([retry])
 
     retry()
     await vi.waitFor(() => expect(asked()).toBe(true))

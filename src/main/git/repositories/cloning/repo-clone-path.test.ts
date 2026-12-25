@@ -58,6 +58,7 @@ describe('cloneUrlFromGitHubPage', () => {
     'https://github.com/acme/web/',
     'https://github.com/acme/web.git',
     'https://token@github.com/acme/web/pull/3',
+    'https://github.com/acme/old/../../acme/web',
     'https://gitlab.com/group/subgroup/web',
     'https://github.example.com/acme/web/pull/3',
     'https://dev.azure.com/contoso/WebShop/_git/storefront?path=/a',
